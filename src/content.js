@@ -110,7 +110,7 @@ function renderOverlay(elementEntries) {
 /**
  * 在被点击/操作的元素上显示"已操作"动画
  */
-function flashElement(el, color = "#f59e0b") {
+function flashElement(el, color = "#f59e0b", label = null) {
   const prev = el.style.outline;
   const prevBg = el.style.backgroundColor;
   el.style.outline = `3px solid ${color}`;
@@ -119,6 +119,59 @@ function flashElement(el, color = "#f59e0b") {
     el.style.outline = prev;
     el.style.backgroundColor = prevBg;
   }, 1800);
+  // 传入 label 时，在元素中心额外画一个带文字的动作标记
+  if (label) {
+    const rect = getVisibleRect(el) || el.getBoundingClientRect();
+    if (rect && rect.width && rect.height) {
+      showActionMarker(rect.left + rect.width / 2, rect.top + rect.height / 2, label, color);
+    }
+  }
+}
+
+// ── 动作标记（让用户清楚看到 AI 在页面上操作了哪里、做了什么）──────
+const MARKER_STYLE_ID = "__ai_marker_style__";
+
+function ensureMarkerStyle() {
+  if (document.getElementById(MARKER_STYLE_ID)) return;
+  const st = document.createElement("style");
+  st.id = MARKER_STYLE_ID;
+  st.textContent =
+    "@keyframes __ai_ripple__{0%{transform:translate(-50%,-50%) scale(0.3);opacity:0.9}100%{transform:translate(-50%,-50%) scale(1);opacity:0}}" +
+    "@keyframes __ai_label_fade__{0%{opacity:0}12%{opacity:1}80%{opacity:1}100%{opacity:0}}";
+  (document.head || document.documentElement).appendChild(st);
+}
+
+/**
+ * 在视口坐标 (x,y) 处显示一个动作标记：扩散圆环 + 中心点 + 文字徽章。
+ * 坐标为视口 CSS 像素（与 chrome.debugger 注入鼠标事件用的坐标一致），用 position:fixed 直接定位。
+ * pointer-events:none 保证不影响页面点击与命中检测；约 1.4s 后自动移除。
+ */
+function showActionMarker(x, y, label, color = "#f59e0b") {
+  try {
+    ensureMarkerStyle();
+    const ripple = document.createElement("div");
+    ripple.className = "__ai_marker__";
+    ripple.style.cssText =
+      `position:fixed;left:${x}px;top:${y}px;width:46px;height:46px;border:3px solid ${color};` +
+      `border-radius:50%;box-sizing:border-box;pointer-events:none;z-index:2147483647;` +
+      `animation:__ai_ripple__ 0.7s ease-out forwards;`;
+    const dot = document.createElement("div");
+    dot.className = "__ai_marker__";
+    dot.style.cssText =
+      `position:fixed;left:${x}px;top:${y}px;width:10px;height:10px;background:${color};` +
+      `border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:2147483647;` +
+      `box-shadow:0 0 0 2px #fff;`;
+    const tag = document.createElement("div");
+    tag.className = "__ai_marker__";
+    tag.textContent = label;
+    tag.style.cssText =
+      `position:fixed;left:${x}px;top:${y + 16}px;transform:translateX(-50%);background:${color};` +
+      `color:#fff;font:bold 12px/1.4 -apple-system,system-ui,sans-serif;padding:2px 8px;border-radius:10px;` +
+      `white-space:nowrap;pointer-events:none;z-index:2147483647;box-shadow:0 1px 4px rgba(0,0,0,0.3);` +
+      `animation:__ai_label_fade__ 1.4s ease-out forwards;`;
+    document.documentElement.append(ripple, dot, tag);
+    setTimeout(() => { ripple.remove(); dot.remove(); tag.remove(); }, 1400);
+  } catch { /* 标记仅为视觉提示，失败不影响操作 */ }
 }
 
 // ── 工具函数 ──────────────────────────────────────────────────
@@ -708,9 +761,74 @@ function readPage() {
 }
 
 /**
+ * 计算元素的真实点击坐标（视口坐标，CSS 像素），供 background 用 chrome.debugger
+ * 在该坐标派发真实鼠标事件（isTrusted=true）。本函数【不派发任何合成事件】——
+ * 真正的点击由 CDP Input.dispatchMouseEvent 完成，这样才能绕过只认可信事件的反自动化逻辑。
+ */
+function getClickPoint(id, kind = "click", label = null) {
+  const el = elementMap.get(id);
+  if (!el) return { success: false, error: `元素 #${id} 不存在，请先调用 read_page` };
+
+  // 恢复之前 hover 强制显示的元素（避免页面 DOM 残留异常样式）
+  restoreHoverRevealed();
+
+  // 用 instant 滚动：smooth 是异步的，紧接着读取的坐标会过期；instant 保证坐标已是最终位置
+  try {
+    el.scrollIntoView({ behavior: "instant", block: "center", inline: "center" });
+  } catch {
+    el.scrollIntoView({ block: "center" });
+  }
+
+  // 取可见矩形中心（getVisibleRect 对行内/多段元素比 getBoundingClientRect 更准）
+  const rect = getVisibleRect(el) || el.getBoundingClientRect();
+  if (!rect || rect.width === 0 || rect.height === 0) {
+    return { success: false, error: `元素 #${id} 不可见，无法点击` };
+  }
+
+  let x = rect.left + rect.width / 2;
+  let y = rect.top + rect.height / 2;
+
+  // 命中校验：中心点最顶层元素应是目标本身或其后代/祖先；
+  // 若被遮挡（图标、子节点、浮层），在可见矩形内换几个采样点
+  const hits = (px, py) => {
+    if (px < 0 || py < 0 || px >= window.innerWidth || py >= window.innerHeight) return false;
+    const top = getElementFromPoint(px, py);
+    if (!top) return false;
+    return top === el || el.contains(top) || top.contains(el);
+  };
+
+  if (!hits(x, y)) {
+    const cand = [
+      [rect.left + rect.width * 0.25, rect.top + rect.height * 0.5],
+      [rect.left + rect.width * 0.75, rect.top + rect.height * 0.5],
+      [rect.left + rect.width * 0.5,  rect.top + rect.height * 0.25],
+      [rect.left + rect.width * 0.5,  rect.top + rect.height * 0.75],
+      [rect.left + 3, rect.top + 3],
+    ];
+    const found = cand.find(([px, py]) => hits(px, py));
+    if (found) { [x, y] = found; }
+    // 没找到也继续：shadow/复杂层级里 elementFromPoint 可能判断不准，仍按中心点点击
+  }
+
+  // 元素闪烁 + 动作标记：让用户清楚看到操作了哪里、做了什么
+  // 点击=橙色，悬浮=紫色（与 read_page 的蓝色编号标注区分）。文字由 background 按语言传入。
+  const isHover = kind === "hover";
+  const color = isHover ? "#818cf8" : "#f59e0b";
+  flashElement(el, color);
+  showActionMarker(x, y, label || (isHover ? "悬浮" : "点击"), color);
+
+  return {
+    success: true,
+    x: Math.round(x),
+    y: Math.round(y),
+    text: getElementText(el) || el.tagName,
+  };
+}
+
+/**
  * 根据编号点击元素
  */
-function clickElement(id) {
+function clickElement(id, label = null) {
   const el = elementMap.get(id);
   if (!el) return { success: false, error: `元素 #${id} 不存在，请先调用 read_page` };
 
@@ -748,8 +866,9 @@ function clickElement(id) {
     el.dispatchEvent(new MouseEvent("mouseup",        { ...base }));
     el.dispatchEvent(new MouseEvent("click",          { ...base }));
 
-    // 橙色闪烁：区别于 read_page 时的蓝色标注，让用户清楚看到点了哪里
+    // 橙色闪烁 + 动作标记：区别于 read_page 时的蓝色标注，让用户清楚看到点了哪里
     flashElement(el, "#f59e0b");
+    showActionMarker(cx, cy, label || "点击", "#f59e0b");
 
     return { success: true, message: `点击了: ${getElementText(el) || el.tagName}` };
   } catch (e) {
@@ -760,9 +879,10 @@ function clickElement(id) {
 /**
  * 根据编号在输入框中输入文字
  */
-function typeText(id, text, clearFirst = true) {
+function typeText(id, text, clearFirst = true, label = null) {
   const el = elementMap.get(id);
   if (!el) return { success: false, error: `元素 #${id} 不存在，请先调用 read_page` };
+  const mark = label || "输入";
 
   try {
     el.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -825,7 +945,7 @@ function typeText(id, text, clearFirst = true) {
         // 清空 textarea，避免 data-submit-input-val="true" 把文字当 ID 提交
         target.value = "";
         target.dispatchEvent(new Event("input", { bubbles: true }));
-        flashElement(target, "#10b981");
+        flashElement(target, "#10b981", mark);
         return { success: true, message: `已在 combobox 中选择：${String(match.text).trim()}` };
       }
       // 找不到关联 select，继续走普通 textarea 输入流程
@@ -847,7 +967,7 @@ function typeText(id, text, clearFirst = true) {
       target.value = match.value;
       target.dispatchEvent(new Event("input",  { bubbles: true }));
       target.dispatchEvent(new Event("change", { bubbles: true }));
-      flashElement(target, "#10b981");
+      flashElement(target, "#10b981", mark);
       return { success: true, message: `已选择 select 选项：${String(match.text).trim()}` };
     }
 
@@ -871,7 +991,7 @@ function typeText(id, text, clearFirst = true) {
         iframeBody.dispatchEvent(new KeyboardEvent("keyup",    { key: char, bubbles: true }));
       }
       iframeBody.dispatchEvent(new Event("input", { bubbles: true }));
-      flashElement(el, "#10b981");
+      flashElement(el, "#10b981", mark);
       return { success: true, message: `在富文本编辑器(iframe)中输入了: "${text}"` };
     }
 
@@ -904,8 +1024,8 @@ function typeText(id, text, clearFirst = true) {
     target.dispatchEvent(new Event("change", { bubbles: true }));
     target.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
 
-    // 绿色闪烁：表示正在输入
-    flashElement(target, "#10b981");
+    // 绿色闪烁 + 动作标记：表示正在输入
+    flashElement(target, "#10b981", mark);
 
     const redirected = target !== el ? ` (焦点已转移到弹框内的输入框)` : "";
     return { success: true, message: `在输入框输入了: "${text}"${redirected}` };
@@ -917,7 +1037,7 @@ function typeText(id, text, clearFirst = true) {
 /**
  * 模拟按下 Enter 或其他键
  */
-function pressKey(key) {
+function pressKey(key, label = null) {
   const focused = document.activeElement;
   if (!focused) return { success: false, error: "没有聚焦的元素" };
 
@@ -931,7 +1051,20 @@ function pressKey(key) {
     if (form) form.submit();
   }
 
+  // 在聚焦元素上闪烁 + 标记，让用户看到按键作用在哪
+  if (focused !== document.body) flashElement(focused, "#a855f7", label || `⌨ ${key}`);
   return { success: true, message: `按下了 ${key}` };
+}
+
+/**
+ * 在当前聚焦元素上显示动作标记（供 background 用 chrome.debugger 注入真实按键后调用）。
+ * 真实按键由 CDP Input.dispatchKeyEvent 完成，这里只负责视觉标注。
+ */
+function markFocused(label, color = "#a855f7") {
+  const el = document.activeElement;
+  if (!el || el === document.body) return { success: true, marked: false };
+  flashElement(el, color, label);
+  return { success: true, marked: true };
 }
 
 /**
@@ -1065,7 +1198,94 @@ function fillForm(fields) {
  * 主动扫描悬浮目标所在行/容器内被隐藏的交互元素，通过内联 style 强制显示，
  * 使后续 read_page 能检测到这些按钮（如 GitLab 的"添加评论"按钮）。
  */
-function hoverElement(id) {
+/**
+ * CSS :hover 补偿：强制显示悬浮目标所在行/容器内被隐藏的交互元素。
+ * GitLab / GitHub 等平台的"添加评论"按钮通过 CSS tr:hover .btn { display:block } 实现，
+ * 真实/合成 hover 之外，这里再主动把隐藏按钮显示出来，确保后续 read_page 能检测到。
+ * 返回 { revealed, line_context }。调用前需自行 restoreHoverRevealed()。
+ */
+function revealHoverButtons(el) {
+  const rect = el.getBoundingClientRect();
+
+  // 容器策略：
+  // 1. 优先取最近的 <tr> 祖先（表格型 diff 布局，如 GitLab/GitHub）
+  //    精确限定到"当前行"，避免 <tbody> 跨多行、reveal 出错行的 + 按钮
+  // 2. 降级：沿 DOM 向上找高度 ≤ max(height×5, 100px) 的最大祖先（非表格布局通用）
+  let container = el.closest("tr") || null;
+  if (!container) {
+    const ROW_MAX_H = Math.max(rect.height * 5, 100);
+    container = el.parentElement;
+    let probe = el.parentElement;
+    while (probe && probe !== document.body) {
+      const r = probe.getBoundingClientRect();
+      if (r.height > 0 && r.height > ROW_MAX_H) break; // 容器太高，停止向上
+      if (r.height > 0) container = probe;              // 仍在行级范围，记录为候选
+      probe = probe.parentElement;
+    }
+  }
+
+  // 尝试从容器内提取"行号"信息，用于标注 reveal 出来的按钮，让 AI 知道操作的是哪一行
+  // 优先：data-linenumber 属性（GitLab/GitHub diff 行专用）；降级：扫描纯数字文本节点
+  let lineLabel = "";
+  if (container) {
+    const lineNums = Array.from(container.querySelectorAll("[data-linenumber]"))
+      .map((e) => parseInt(e.getAttribute("data-linenumber")))
+      .filter((n) => n > 0 && n < 100000);
+    if (lineNums.length > 0) {
+      lineLabel = `line ${Math.max(...lineNums)}`;
+    } else {
+      const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        const t = node.textContent.trim();
+        if (/^\d+$/.test(t) && parseInt(t) < 100000) { lineLabel = `line ${t}`; break; }
+      }
+    }
+  }
+
+  if (container) {
+    const candidates = container.querySelectorAll(
+      "button, a, [role='button'], [onclick], [class*='btn'], [class*='comment'], [class*='note']"
+    );
+    for (const btn of candidates) {
+      if (btn === el) continue;
+      const s = window.getComputedStyle(btn);
+      const hidden =
+        s.display === "none" ||
+        s.opacity === "0" ||
+        s.visibility === "hidden" ||
+        parseFloat(s.opacity) < 0.05;
+      if (!hidden) continue;
+      // 保存内联样式原始值（只保存内联，不影响 CSS 规则）
+      hoverRevealedEls.push({
+        el: btn,
+        orig: {
+          display:       btn.style.display,
+          opacity:       btn.style.opacity,
+          visibility:    btn.style.visibility,
+          pointerEvents: btn.style.pointerEvents,
+          ariaLabel:     btn.getAttribute("aria-label"),
+        },
+      });
+      btn.style.display       = "inline-block";
+      btn.style.opacity       = "1";
+      btn.style.visibility    = "visible";
+      btn.style.pointerEvents = "auto";
+      // 注入行号上下文：让 AI 在 read_page 时能识别这是哪一行的按钮
+      if (lineLabel && !btn.getAttribute("aria-label")) {
+        btn.setAttribute("aria-label", `hover-revealed button (${lineLabel})`);
+      }
+    }
+  }
+
+  return { revealed: hoverRevealedEls.length, line_context: lineLabel || null };
+}
+
+/**
+ * 合成 hover 兜底（chrome.debugger 不可用时使用）：派发合成鼠标事件 + reveal 隐藏按钮。
+ * 真实 hover 由 background 用 CDP Input.dispatchMouseEvent 完成，能触发原生 CSS :hover。
+ */
+function hoverElement(id, label = null) {
   const el = elementMap.get(id);
   if (!el) return { success: false, error: `元素 #${id} 不存在，请先调用 read_page` };
 
@@ -1084,90 +1304,29 @@ function hoverElement(id) {
     el.dispatchEvent(new MouseEvent("mouseenter", { ...evInit, bubbles: false }));
     el.dispatchEvent(new MouseEvent("mousemove",  evInit));
 
-    // ── CSS :hover 补偿：强制显示附近被隐藏的交互元素 ──────────────
-    // GitLab / GitHub 等平台的"添加评论"按钮通过 CSS tr:hover .btn { display:block }
-    // 实现，JS 事件无法触发该状态，因此手动把隐藏按钮显示出来。
-    //
-    // 容器策略：
-    // 1. 优先取最近的 <tr> 祖先（表格型 diff 布局，如 GitLab/GitHub）
-    //    精确限定到"当前行"，避免 <tbody> 跨多行、reveal 出错行的 + 按钮
-    // 2. 降级：沿 DOM 向上找高度 ≤ max(height×5, 100px) 的最大祖先（非表格布局通用）
-    let container = el.closest("tr") || null;
-    if (!container) {
-      const ROW_MAX_H = Math.max(rect.height * 5, 100);
-      container = el.parentElement;
-      let probe = el.parentElement;
-      while (probe && probe !== document.body) {
-        const r = probe.getBoundingClientRect();
-        if (r.height > 0 && r.height > ROW_MAX_H) break; // 容器太高，停止向上
-        if (r.height > 0) container = probe;              // 仍在行级范围，记录为候选
-        probe = probe.parentElement;
-      }
-    }
-    // 尝试从容器内提取"行号"信息，用于标注 reveal 出来的按钮，让 AI 知道操作的是哪一行
-    // 优先：data-linenumber 属性（GitLab/GitHub diff 行专用）
-    //   - 一行含 old/new 两个 data-linenumber 时，取最大值 = new-side 行号
-    //   - 避免 TreeWalker 在 DOM 顺序上先遇到 old-side 小行号而产生误标
-    // 降级：扫描纯数字文本节点（其他平台通用兜底）
-    let lineLabel = "";
-    if (container) {
-      const lineNums = Array.from(container.querySelectorAll("[data-linenumber]"))
-        .map((e) => parseInt(e.getAttribute("data-linenumber")))
-        .filter((n) => n > 0 && n < 100000);
-      if (lineNums.length > 0) {
-        lineLabel = `line ${Math.max(...lineNums)}`;
-      } else {
-        const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
-        let node;
-        while ((node = walker.nextNode())) {
-          const t = node.textContent.trim();
-          if (/^\d+$/.test(t) && parseInt(t) < 100000) { lineLabel = `line ${t}`; break; }
-        }
-      }
-    }
-
-    if (container) {
-      const candidates = container.querySelectorAll(
-        "button, a, [role='button'], [onclick], [class*='btn'], [class*='comment'], [class*='note']"
-      );
-      for (const btn of candidates) {
-        if (btn === el) continue;
-        const s = window.getComputedStyle(btn);
-        const hidden =
-          s.display === "none" ||
-          s.opacity === "0" ||
-          s.visibility === "hidden" ||
-          parseFloat(s.opacity) < 0.05;
-        if (!hidden) continue;
-        // 保存内联样式原始值（只保存内联，不影响 CSS 规则）
-        hoverRevealedEls.push({
-          el: btn,
-          orig: {
-            display:       btn.style.display,
-            opacity:       btn.style.opacity,
-            visibility:    btn.style.visibility,
-            pointerEvents: btn.style.pointerEvents,
-            ariaLabel:     btn.getAttribute("aria-label"),
-          },
-        });
-        btn.style.display       = "inline-block";
-        btn.style.opacity       = "1";
-        btn.style.visibility    = "visible";
-        btn.style.pointerEvents = "auto";
-        // 注入行号上下文：让 AI 在 read_page 时能识别这是哪一行的按钮
-        if (lineLabel && !btn.getAttribute("aria-label")) {
-          btn.setAttribute("aria-label", `hover-revealed button (${lineLabel})`);
-        }
-      }
-    }
+    const info = revealHoverButtons(el);
 
     flashElement(el, "#818cf8"); // 紫色闪烁，区别于点击的橙色
+    showActionMarker(cx, cy, label || "悬浮", "#818cf8");
     return {
       success: true,
-      message: `悬浮在: ${getElementText(el) || el.tagName}${lineLabel ? ` [${lineLabel}]` : ""}`,
-      revealed: hoverRevealedEls.length,
-      line_context: lineLabel || null,
+      message: `悬浮在: ${getElementText(el) || el.tagName}${info.line_context ? ` [${info.line_context}]` : ""}`,
+      revealed: info.revealed,
+      line_context: info.line_context,
     };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+}
+
+/**
+ * 仅执行 reveal（不派发任何鼠标事件，不闪烁）——供 CDP 真实 hover 之后补一遍隐藏按钮显示。
+ */
+function revealHoverButtonsById(id) {
+  const el = elementMap.get(id);
+  if (!el) return { success: false, error: `元素 #${id} 不存在，请先调用 read_page` };
+  try {
+    return { success: true, ...revealHoverButtons(el) };
   } catch (e) {
     return { success: false, error: e.message };
   }
@@ -1210,14 +1369,23 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     case "read_page":
       result = readPage();
       break;
+    case "get_click_point":
+      result = getClickPoint(params.id, params.kind || "click", params.label || null);
+      break;
     case "click_element":
-      result = clickElement(params.id);
+      result = clickElement(params.id, params.label || null);
       break;
     case "type_text":
-      result = typeText(params.id, params.text, params.clear_first !== false);
+      result = typeText(params.id, params.text, params.clear_first !== false, params.label || null);
       break;
     case "press_key":
-      result = pressKey(params.key);
+      result = pressKey(params.key, params.label || null);
+      break;
+    case "mark_focused":
+      result = markFocused(params.label, params.color);
+      break;
+    case "reveal_hover_buttons":
+      result = revealHoverButtonsById(params.id);
       break;
     case "scroll_page":
       result = scrollPage(params.direction, params.pixels);
@@ -1226,7 +1394,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       result = fillForm(params.fields || []);
       break;
     case "hover_element":
-      result = hoverElement(params.id);
+      result = hoverElement(params.id, params.label || null);
       break;
     case "find_by_text":
       result = findByText(params.text);

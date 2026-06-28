@@ -24,6 +24,7 @@ const BG_STRINGS = {
     login_required: "This site requires login. Please log in manually and try again.",
     captcha: "Encountered a CAPTCHA. Please solve it manually and try again.",
     done_turns: (n) => `Done (${n} steps)`,
+    truncated: "…(output was truncated due to length; reply \"continue\" and I'll finish the rest)",
     step_read: "📖 Reading page...",
     step_navigate: (url) => `🌐 Navigate to ${url}`,
     step_new_tab: (url) => `🆕 Open in new tab: ${url}`,
@@ -37,6 +38,10 @@ const BG_STRINGS = {
     step_fill: (n) => `📝 Fill ${n} field(s)`,
     step_api: (url) => `🔌 Call API: ${url}`,
     step_unknown: (name) => `🔧 Execute ${name}`,
+    mark_click: "Click",
+    mark_hover: "Hover",
+    mark_type: "Type",
+    mark_key: (key) => `⌨ ${key}`,
     reply_lang: "Always reply to the user in English.",
   },
   "zh-CN": {
@@ -52,6 +57,7 @@ const BG_STRINGS = {
     login_required: "该网站需要登录，请先手动登录后再试。",
     captcha: "遇到验证码，需要手动处理后再试。",
     done_turns: (n) => `完成（共 ${n} 轮）`,
+    truncated: "…（输出较长被截断，回复“继续”我接着补全剩余部分）",
     step_read: "📖 读取页面内容...",
     step_navigate: (url) => `🌐 导航到 ${url}`,
     step_new_tab: (url) => `🆕 新标签打开 ${url}`,
@@ -65,6 +71,10 @@ const BG_STRINGS = {
     step_fill: (n) => `📝 批量填写 ${n} 个字段`,
     step_api: (url) => `🔌 调用 API: ${url}`,
     step_unknown: (name) => `🔧 执行 ${name}`,
+    mark_click: "点击",
+    mark_hover: "悬浮",
+    mark_type: "输入",
+    mark_key: (key) => `⌨ ${key}`,
     reply_lang: "始终用简体中文回复用户。",
   },
   "zh-TW": {
@@ -80,6 +90,7 @@ const BG_STRINGS = {
     login_required: "該網站需要登入，請先手動登入後再試。",
     captcha: "遇到驗證碼，需要手動處理後再試。",
     done_turns: (n) => `完成（共 ${n} 輪）`,
+    truncated: "…（輸出較長被截斷，回覆「繼續」我接著補全剩餘部分）",
     step_read: "📖 讀取頁面內容...",
     step_navigate: (url) => `🌐 導航到 ${url}`,
     step_new_tab: (url) => `🆕 新分頁開啟 ${url}`,
@@ -93,6 +104,10 @@ const BG_STRINGS = {
     step_fill: (n) => `📝 批次填寫 ${n} 個欄位`,
     step_api: (url) => `🔌 呼叫 API: ${url}`,
     step_unknown: (name) => `🔧 執行 ${name}`,
+    mark_click: "點擊",
+    mark_hover: "懸浮",
+    mark_type: "輸入",
+    mark_key: (key) => `⌨ ${key}`,
     reply_lang: "始終用繁體中文回覆用戶。",
   },
   ja: {
@@ -108,6 +123,7 @@ const BG_STRINGS = {
     login_required: "このサイトはログインが必要です。手動でログインしてから再試行してください。",
     captcha: "CAPTCHAが検出されました。手動で解決してから再試行してください。",
     done_turns: (n) => `完了（${n}ステップ）`,
+    truncated: "…（出力が長く途中で切れました。「続き」と返信すれば残りを補完します）",
     step_read: "📖 ページを読み込み中...",
     step_navigate: (url) => `🌐 ${url} に移動`,
     step_new_tab: (url) => `🆕 新しいタブで開く: ${url}`,
@@ -121,6 +137,10 @@ const BG_STRINGS = {
     step_fill: (n) => `📝 ${n}個のフィールドを一括入力`,
     step_api: (url) => `🔌 API呼び出し: ${url}`,
     step_unknown: (name) => `🔧 ${name}を実行`,
+    mark_click: "クリック",
+    mark_hover: "ホバー",
+    mark_type: "入力",
+    mark_key: (key) => `⌨ ${key}`,
     reply_lang: "常に日本語でユーザーに返答してください。",
   },
   ko: {
@@ -136,6 +156,7 @@ const BG_STRINGS = {
     login_required: "이 사이트는 로그인이 필요합니다. 먼저 수동으로 로그인하고 다시 시도하세요.",
     captcha: "CAPTCHA가 감지되었습니다. 수동으로 해결한 후 다시 시도하세요.",
     done_turns: (n) => `완료 (총 ${n}단계)`,
+    truncated: "…（출력이 길어 잘렸습니다. \"계속\"이라고 답하면 나머지를 이어서 완성합니다）",
     step_read: "📖 페이지 읽는 중...",
     step_navigate: (url) => `🌐 ${url}(으)로 이동`,
     step_new_tab: (url) => `🆕 새 탭에서 열기: ${url}`,
@@ -149,6 +170,10 @@ const BG_STRINGS = {
     step_fill: (n) => `📝 ${n}개 필드 일괄 입력`,
     step_api: (url) => `🔌 API 호출: ${url}`,
     step_unknown: (name) => `🔧 ${name} 실행`,
+    mark_click: "클릭",
+    mark_hover: "호버",
+    mark_type: "입력",
+    mark_key: (key) => `⌨ ${key}`,
     reply_lang: "항상 한국어로 사용자에게 답변하세요.",
   },
 };
@@ -220,7 +245,13 @@ const SYSTEM_PROMPTS = {
 - 每次 navigate 后必须 read_page 确认页面内容，再决定下一步，绝对不能连续 navigate 两次
 - 已经在目标网站/页面上时（read_page 的 url 包含目标域名），直接操作页面上的表单/按钮，不要再 navigate 或 new_tab 到同一 URL
 - 搜索/预订表单（机票/酒店/火车票等）：页面上已有出发地、目的地、日期输入框时，直接点击对应字段填写，不要跳转到其他页面
-- get_current_url 只用于不确定当前 URL 时，不要在刚 navigate 后立即调用（刚 navigate 后 URL 已知）`,
+- get_current_url 只用于不确定当前 URL 时，不要在刚 navigate 后立即调用（刚 navigate 后 URL 已知）
+
+【多页采集任务规则（重要）】：
+- 当任务需要从多个页面收集内容（如汇总多周/多个日期的工作记录）时：每读完一页，立即在你的回复文字里把该页的关键内容摘录下来，再去读下一页
+- 原因：为节省 Token，较早页面的 read_page 原始内容会被自动压缩，正文可能被截断；只有你写进回复文字的内容才会被完整保留
+- 绝对不要因为“回头发现早先页面内容看不全”就重新导航去重读已经读过的页面——重读会再次被压缩，导致无限循环
+- 每个页面只读一次；读完即摘录。所有页面读完后，把各页摘录汇总成最终答案`,
 
   "zh-TW": `你是一個能操控瀏覽器的 AI 助手，可以幫用戶完成任何網頁操作。
 
@@ -281,7 +312,13 @@ const SYSTEM_PROMPTS = {
 - 每次 navigate 後必須 read_page 確認頁面內容，再決定下一步，絕對不能連續 navigate 兩次
 - 已經在目標網站/頁面上時，直接操作頁面上的表單/按鈕，不要再 navigate 或 new_tab 到同一 URL
 - 搜尋/預訂表單：頁面上已有對應輸入框時，直接點擊對應欄位填寫，不要跳轉到其他頁面
-- get_current_url 只用於不確定當前 URL 時，不要在剛 navigate 後立即調用`,
+- get_current_url 只用於不確定當前 URL 時，不要在剛 navigate 後立即調用
+
+【多頁採集任務規則（重要）】：
+- 當任務需要從多個頁面收集內容（如彙總多週/多個日期的工作記錄）時：每讀完一頁，立即在你的回覆文字裡把該頁的關鍵內容摘錄下來，再去讀下一頁
+- 原因：為節省 Token，較早頁面的 read_page 原始內容會被自動壓縮，正文可能被截斷；只有你寫進回覆文字的內容才會被完整保留
+- 絕對不要因為「回頭發現早先頁面內容看不全」就重新導航去重讀已經讀過的頁面——重讀會再次被壓縮，導致無限迴圈
+- 每個頁面只讀一次；讀完即摘錄。所有頁面讀完後，把各頁摘錄彙總成最終答案`,
 
   en: `You are an AI assistant that controls the browser and helps users complete any web task.
 
@@ -342,7 +379,13 @@ Exploration rules:
 - After each navigate, call read_page to confirm page content before deciding the next step; never call navigate twice in a row
 - When already on the target site / page (the url in read_page contains the target domain), operate the forms / buttons directly; do not navigate or new_tab to the same URL again
 - Search / booking forms (flights, hotels, trains, etc.): when departure, destination, and date fields are already on the page, click the corresponding fields directly to fill them in; do not jump to another page
-- Use get_current_url only when unsure of the current URL; do not call it immediately after navigate (the URL is already known after navigate)`,
+- Use get_current_url only when unsure of the current URL; do not call it immediately after navigate (the URL is already known after navigate)
+
+[Multi-page collection task rules (important)]:
+- When a task requires collecting content from multiple pages (e.g. aggregating work logs across several weeks/dates): after reading each page, immediately record that page's key content in your reply text, then move on to the next page
+- Reason: to save tokens, earlier read_page raw results are auto-compressed and their body text may be truncated; only what you write into your reply text is preserved in full
+- Never re-navigate to re-read a page you already read just because "the earlier page's content looks incomplete now" — re-reading will be compressed again and cause an infinite loop
+- Read each page only once; record as you go. After all pages are read, combine your per-page notes into the final answer`,
 
   ja: `あなたはブラウザを操作できるAIアシスタントで、ユーザーがあらゆるWeb操作を完了するのを支援します。
 
@@ -403,7 +446,13 @@ Exploration rules:
 - navigate のたびに read_page でページ内容を確認してから次のステップを決定する。連続して2回 navigate しないこと
 - すでに目的のサイト／ページにいる場合（read_page の url が目的ドメインを含む）、ページ上のフォーム／ボタンを直接操作する。同じURLに navigate や new_tab をしないこと
 - 検索／予約フォーム（航空券、ホテル、電車など）：出発地、目的地、日付の入力欄がすでにページにある場合、対応フィールドを直接クリックして入力する。他のページに移動しないこと
-- get_current_url は現在のURLが不明な場合のみ使用する。navigate の直後に呼ばないこと（navigate 後のURLは既知）`,
+- get_current_url は現在のURLが不明な場合のみ使用する。navigate の直後に呼ばないこと（navigate 後のURLは既知）
+
+【複数ページ収集タスクのルール（重要）】：
+- 複数ページからコンテンツを収集するタスク（複数週／複数日付の作業記録の集約など）の場合：各ページを読み終えたら、すぐにそのページの要点を返答テキストに書き留めてから次のページに進む
+- 理由：Token 節約のため、古いページの read_page 生データは自動圧縮され本文が切り詰められる場合がある。返答テキストに書いた内容だけが完全に保持される
+- 「後で見たら以前のページの内容が不完全だった」という理由で、既に読んだページに再ナビゲートして読み直すことは絶対にしない——再読も再び圧縮され無限ループになる
+- 各ページは一度だけ読む。読みながら書き留める。全ページを読み終えたら、各ページのメモをまとめて最終回答にする`,
 
   ko: `당신은 브라우저를 제어할 수 있는 AI 어시스턴트로, 사용자가 모든 웹 작업을 완료하도록 돕습니다.
 
@@ -464,7 +513,13 @@ Exploration rules:
 - navigate 후 read_page로 페이지 내용을 확인한 후 다음 단계를 결정한다. 연속으로 두 번 navigate하지 않는다
 - 이미 목표 사이트 / 페이지에 있는 경우（read_page의 url에 목표 도메인이 포함됨）페이지의 양식 / 버튼을 직접 조작한다. 같은 URL로 navigate 또는 new_tab하지 않는다
 - 검색 / 예약 양식（항공권, 호텔, 기차 등）：출발지, 목적지, 날짜 입력란이 이미 페이지에 있는 경우 해당 필드를 직접 클릭하여 입력한다. 다른 페이지로 이동하지 않는다
-- get_current_url은 현재 URL을 모를 때만 사용한다. navigate 직후에는 호출하지 않는다（navigate 후 URL은 이미 알고 있음）`,
+- get_current_url은 현재 URL을 모를 때만 사용한다. navigate 직후에는 호출하지 않는다（navigate 후 URL은 이미 알고 있음）
+
+【여러 페이지 수집 작업 규칙（중요）】：
+- 여러 페이지에서 콘텐츠를 수집해야 하는 작업（여러 주／여러 날짜의 작업 기록 집계 등）의 경우：각 페이지를 다 읽으면 즉시 그 페이지의 핵심 내용을 답변 텍스트에 기록한 후 다음 페이지로 넘어간다
+- 이유：토큰 절약을 위해 이전 페이지의 read_page 원본 데이터는 자동 압축되어 본문이 잘릴 수 있다. 답변 텍스트에 적은 내용만 온전히 보존된다
+- 「나중에 보니 이전 페이지 내용이 불완전하다」는 이유로 이미 읽은 페이지에 다시 이동해 재독하지 않는다——재독도 다시 압축되어 무한 루프가 된다
+- 각 페이지는 한 번만 읽는다. 읽으면서 기록한다. 모든 페이지를 다 읽은 후 각 페이지 메모를 종합해 최종 답변으로 만든다`,
 };
 
 function getSystemPrompt(lang) {
@@ -710,6 +765,114 @@ function sendMessageWithTimeout(tabId, payload, timeoutMs) {
   });
 }
 
+// ── chrome.debugger 真实点击（CDP Input）──────────────────────────
+// 通过 DevTools Protocol 注入鼠标事件，事件 isTrusted=true，与真人点击无法区分，
+// 可绕过只认可信事件的反自动化逻辑。代价：页面顶部出现"正在调试此浏览器"黄条。
+// 坐标用 CSS 像素、相对视口左上角，与 getBoundingClientRect 一致（无需乘 devicePixelRatio）。
+const DEBUGGER_VERSION = "1.3";
+const attachedTabs = new Set();
+
+function debuggerAttach(tabId) {
+  return new Promise((resolve, reject) => {
+    chrome.debugger.attach({ tabId }, DEBUGGER_VERSION, () => {
+      const err = chrome.runtime.lastError;
+      if (err) {
+        // 用户开着 DevTools 时会"already attached"，此时无法用我们自己的会话注入
+        reject(new Error(err.message));
+      } else {
+        attachedTabs.add(tabId);
+        resolve();
+      }
+    });
+  });
+}
+
+function debuggerSend(tabId, method, params) {
+  return new Promise((resolve, reject) => {
+    chrome.debugger.sendCommand({ tabId }, method, params, (res) => {
+      const err = chrome.runtime.lastError;
+      if (err) reject(new Error(err.message));
+      else resolve(res);
+    });
+  });
+}
+
+async function ensureDebuggerAttached(tabId) {
+  if (attachedTabs.has(tabId)) return;
+  await debuggerAttach(tabId);
+}
+
+function detachDebugger(tabId) {
+  if (!attachedTabs.has(tabId)) return;
+  attachedTabs.delete(tabId);
+  chrome.debugger.detach({ tabId }, () => void chrome.runtime.lastError);
+}
+
+// 在坐标 (x,y)（CSS 像素，视口坐标）派发真实鼠标点击
+async function debuggerClickAt(tabId, x, y) {
+  await ensureDebuggerAttached(tabId);
+  const base = { x, y, button: "left" };
+  // 先移动触发 hover，再按下、抬起（与真人鼠标轨迹一致）
+  await debuggerSend(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y, buttons: 0 });
+  await debuggerSend(tabId, "Input.dispatchMouseEvent", { type: "mousePressed", ...base, buttons: 1, clickCount: 1 });
+  await debuggerSend(tabId, "Input.dispatchMouseEvent", { type: "mouseReleased", ...base, buttons: 0, clickCount: 1 });
+}
+
+// 在坐标 (x,y)（CSS 像素，视口坐标）派发真实鼠标移动，触发原生 :hover（CSS 悬浮态）
+// 与合成 mouseover 不同，CDP 注入的移动会让浏览器进入真实 hover 状态，
+// 因此 GitLab/GitHub 等用 CSS tr:hover 控制显隐的按钮会自然显现。
+async function debuggerHoverAt(tabId, x, y) {
+  await ensureDebuggerAttached(tabId);
+  // 先移到行外再移入，确保产生一次真实的"进入"过程，触发 mouseenter / :hover
+  await debuggerSend(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: x + 1, y: y + 1, buttons: 0 });
+  await debuggerSend(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y, buttons: 0 });
+}
+
+// 命名按键 → CDP 虚拟键码映射（Input.dispatchKeyEvent 需要 windowsVirtualKeyCode）
+const KEY_DEFS = {
+  Enter:      { key: "Enter",      code: "Enter",      vk: 13, text: "\r" },
+  Tab:        { key: "Tab",        code: "Tab",        vk: 9 },
+  Escape:     { key: "Escape",     code: "Escape",     vk: 27 },
+  Backspace:  { key: "Backspace",  code: "Backspace",  vk: 8 },
+  Delete:     { key: "Delete",     code: "Delete",     vk: 46 },
+  ArrowUp:    { key: "ArrowUp",    code: "ArrowUp",    vk: 38 },
+  ArrowDown:  { key: "ArrowDown",  code: "ArrowDown",  vk: 40 },
+  ArrowLeft:  { key: "ArrowLeft",  code: "ArrowLeft",  vk: 37 },
+  ArrowRight: { key: "ArrowRight", code: "ArrowRight", vk: 39 },
+  Home:       { key: "Home",       code: "Home",       vk: 36 },
+  End:        { key: "End",        code: "End",        vk: 35 },
+  PageUp:     { key: "PageUp",     code: "PageUp",     vk: 33 },
+  PageDown:   { key: "PageDown",   code: "PageDown",   vk: 34 },
+  Space:      { key: " ",          code: "Space",      vk: 32, text: " " },
+};
+
+// 用 chrome.debugger 注入真实按键（isTrusted=true），作用于当前聚焦元素
+async function debuggerKey(tabId, key) {
+  await ensureDebuggerAttached(tabId);
+  const d = KEY_DEFS[key];
+  if (d) {
+    // 有可见字符的键（Enter/Space）用 keyDown（带 text）；功能键用 rawKeyDown
+    const down = { type: d.text ? "keyDown" : "rawKeyDown", key: d.key, code: d.code, windowsVirtualKeyCode: d.vk, nativeVirtualKeyCode: d.vk };
+    if (d.text) down.text = d.text;
+    await debuggerSend(tabId, "Input.dispatchKeyEvent", down);
+    await debuggerSend(tabId, "Input.dispatchKeyEvent", { type: "keyUp", key: d.key, code: d.code, windowsVirtualKeyCode: d.vk, nativeVirtualKeyCode: d.vk });
+    return;
+  }
+  // 未登记的单字符键：直接作为文本输入
+  if (key && key.length === 1) {
+    await debuggerSend(tabId, "Input.dispatchKeyEvent", { type: "keyDown", key, text: key });
+    await debuggerSend(tabId, "Input.dispatchKeyEvent", { type: "keyUp", key });
+    return;
+  }
+  throw new Error(`不支持的按键: ${key}`);
+}
+
+// 自动清理：标签关闭或被外部 detach（如用户打开 DevTools）时移除记录，避免状态不一致
+chrome.tabs.onRemoved.addListener((tabId) => attachedTabs.delete(tabId));
+chrome.debugger.onDetach.addListener((source) => {
+  if (source.tabId != null) attachedTabs.delete(source.tabId);
+});
+
 async function executeInPage(tabId, action, params = {}) {
   // 每次单独尝试的超时：read_page 允许更长（页面可能渲染中）
   const attemptTimeout = action === "read_page" ? 12000 : 6000;
@@ -763,13 +926,14 @@ function sendProgress(type, content, tabId) {
   // 任务结束时清除页面上的元素编号覆盖层
   if ((type === "reply" || type === "error") && tabId) {
     chrome.tabs.sendMessage(tabId, { action: "clear_overlay" }).catch(() => {});
+    detachDebugger(tabId); // 移除"正在调试此浏览器"黄条
   }
 }
 
 /**
  * 执行工具调用
  */
-async function executeTool(toolName, params, tabId) {
+async function executeTool(toolName, params, tabId, s) {
   switch (toolName) {
     case "read_page": {
       const result = await executeInPage(tabId, "read_page", {});
@@ -800,15 +964,54 @@ async function executeTool(toolName, params, tabId) {
     }
 
     case "hover_element": {
-      const result = await executeInPage(tabId, "hover_element", { id: params.id });
-      await sleep(600); // 等待 hover 触发的动画/菜单展开
-      return JSON.stringify(result);
+      const hoverLabel = s.mark_hover;
+      // 1) content.js 定位元素、滚动入视口、算出坐标并画动作标记（kind=hover）
+      const point = await executeInPage(tabId, "get_click_point", { id: params.id, kind: "hover", label: hoverLabel });
+      if (point && point.success) {
+        try {
+          // 2) 用 chrome.debugger 注入真实鼠标移动 → 触发原生 CSS :hover
+          await debuggerHoverAt(tabId, point.x, point.y);
+          await sleep(600); // 等待 hover 触发的动画/菜单展开
+          // 3) 再补一遍"强制显示隐藏按钮"，兜住纯 CSS opacity/display 控制的场景
+          const reveal = await executeInPage(tabId, "reveal_hover_buttons", { id: params.id });
+          return JSON.stringify({
+            success: true,
+            message: `悬浮在: ${point.text}`,
+            real_hover: true,
+            ...(reveal && reveal.success ? { revealed: reveal.revealed, line_context: reveal.line_context } : {}),
+          });
+        } catch (e) {
+          console.warn("[AI] debugger hover failed, fallback to synthetic:", e.message);
+        }
+      }
+      // 兜底：合成 hover（debugger 不可用 / 定位失败）
+      const fb = await executeInPage(tabId, "hover_element", { id: params.id, label: hoverLabel });
+      await sleep(600);
+      return JSON.stringify(fb);
     }
 
     case "click_element": {
-      const result = await executeInPage(tabId, "click_element", { id: params.id });
-      await sleep(800); // 等待点击后的页面响应
-      return JSON.stringify(result);
+      const clickLabel = s.mark_click;
+      // 1) content.js 定位元素、滚动入视口并算出视口坐标（不派发合成事件），同时画动作标记
+      const point = await executeInPage(tabId, "get_click_point", { id: params.id, kind: "click", label: clickLabel });
+      if (!point || !point.success) {
+        // 定位失败：退回旧的合成点击兜底（如元素不可见/编号过期）
+        const fb = await executeInPage(tabId, "click_element", { id: params.id, label: clickLabel });
+        await sleep(800);
+        return JSON.stringify(fb);
+      }
+      // 2) 用 chrome.debugger 在该坐标派发真实鼠标点击（isTrusted=true）
+      try {
+        await debuggerClickAt(tabId, point.x, point.y);
+        await sleep(800); // 等待点击后的页面响应
+        return JSON.stringify({ success: true, message: `点击了: ${point.text}`, real_click: true });
+      } catch (e) {
+        // debugger 不可用（用户开着 DevTools / chrome:// 等受限页）→ 退回合成点击
+        console.warn("[AI] debugger click failed, fallback to synthetic:", e.message);
+        const fb = await executeInPage(tabId, "click_element", { id: params.id, label: clickLabel });
+        await sleep(800);
+        return JSON.stringify(fb);
+      }
     }
 
     case "type_text": {
@@ -818,17 +1021,33 @@ async function executeTool(toolName, params, tabId) {
         id: params.id,
         text: params.text,
         clear_first: params.clear_first !== false,
+        label: s.mark_type,
       });
       return JSON.stringify(result);
     }
 
     case "press_key": {
-      const result = await executeInPage(tabId, "press_key", { key: params.key });
-      if (params.key === "Enter") {
-        await sleep(1500); // Enter 后等待页面响应
-        await waitForPageLoad(tabId);
+      const keyLabel = s.mark_key(params.key);
+      // 优先用 chrome.debugger 注入真实按键（isTrusted=true，作用于当前聚焦元素）
+      try {
+        await debuggerKey(tabId, params.key);
+        // 在聚焦元素上画动作标记（真实按键不经过 content.js，需单独触发标注）
+        await executeInPage(tabId, "mark_focused", { label: keyLabel, color: "#a855f7" });
+        if (params.key === "Enter") {
+          await sleep(1500); // Enter 后等待页面响应
+          await waitForPageLoad(tabId);
+        }
+        return JSON.stringify({ success: true, message: `按下了 ${params.key}`, real_key: true });
+      } catch (e) {
+        // debugger 不可用 → 退回合成按键
+        console.warn("[AI] debugger key failed, fallback to synthetic:", e.message);
+        const result = await executeInPage(tabId, "press_key", { key: params.key, label: keyLabel });
+        if (params.key === "Enter") {
+          await sleep(1500);
+          await waitForPageLoad(tabId);
+        }
+        return JSON.stringify(result);
       }
-      return JSON.stringify(result);
     }
 
     case "scroll_page": {
@@ -979,12 +1198,19 @@ async function runAgentLoop(userMessage, tabId, apiKey, baseUrl, model, maxTurns
         if (msg._summarized) continue; // 已压缩过，跳过
         try {
           const parsed = JSON.parse(msg.content);
-          // 只保留 url、title、total_elements，丢弃 body_text 和 interactive_elements
+          // 丢弃 interactive_elements（最占 Token、且只对“下一步操作”有用）。
+          // 保留 body_text（截断）——这是多页采集类任务的真正交付物，
+          // 若被丢弃，模型会因为“看不到早先页面的内容”而反复回头重读，陷入循环。
+          const MAX_KEPT_BODY = 4000; // 字符，约 1k+ Tokens/页
+          const body = parsed.body_text || "";
           msg.content = JSON.stringify({
             url: parsed.url,
             title: parsed.title,
             total_elements: parsed.total_elements,
-            _note: "[已压缩，仅保留页面基本信息]",
+            body_text: body.length > MAX_KEPT_BODY
+              ? body.slice(0, MAX_KEPT_BODY) + `…[内容过长已截断，原 ${body.length} 字符]`
+              : body,
+            _note: "[已压缩：保留正文，已丢弃可交互元素列表]",
           });
           msg._summarized = true;
         } catch { /* JSON 解析失败则保持原样 */ }
@@ -1012,7 +1238,9 @@ async function runAgentLoop(userMessage, tabId, apiKey, baseUrl, model, maxTurns
           messages,
           tools: TOOLS,
           tool_choice: "auto",
-          max_tokens: 2000,
+          // 工具调用轮只需少量 Token，但最终汇总（如多页工作记录汇总）可能很长，
+          // 2000 会被截断成 finish_reason=length 而丢失内容，给足上限
+          max_tokens: 8000,
         }),
       });
 
@@ -1045,13 +1273,18 @@ async function runAgentLoop(userMessage, tabId, apiKey, baseUrl, model, maxTurns
 
     messages.push(msg);
 
-    // LLM 在调用工具前可能有文字分析，发给 sidepanel 让用户可以查看
-    if (msg.content && msg.content.trim()) {
+    const hasToolCalls = Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0;
+
+    // LLM 在调用工具前可能有文字分析，发给 sidepanel 让用户可以查看。
+    // 仅当本轮还要继续调用工具时才作为“思考”推送；否则这就是最终回复，
+    // 留到下方按 reply 输出，避免同一段内容既显示为思考又显示为回复。
+    if (msg.content && msg.content.trim() && hasToolCalls) {
       sendProgress("thinking", msg.content.trim());
     }
 
     // ── 有工具调用 ──
-    if (stopReason === "tool_calls" && msg.tool_calls) {
+    // 按 tool_calls 是否存在判断，而非依赖 finish_reason 字符串，更稳健。
+    if (hasToolCalls) {
       for (const toolCall of msg.tool_calls) {
         if (stopRequested) {
           sendProgress("reply", s.stopped, currentTabId);
@@ -1077,7 +1310,7 @@ async function runAgentLoop(userMessage, tabId, apiKey, baseUrl, model, maxTurns
         }
 
         try {
-          result = await executeTool(name, params, currentTabId);
+          result = await executeTool(name, params, currentTabId, s);
         } catch (e) {
           result = JSON.stringify({ success: false, error: e.message });
         }
@@ -1223,13 +1456,16 @@ async function runAgentLoop(userMessage, tabId, apiKey, baseUrl, model, maxTurns
       continue;
     }
 
-    // ── 最终回复 ──
-    if (stopReason === "stop") {
-      sendProgress("reply", msg.content || s.task_done, currentTabId);
+    // ── 最终回复（没有工具调用）──
+    // 只要模型给了文字内容就输出，绝不依赖 finish_reason 是否等于 "stop"。
+    // finish_reason === "length" 时正文被 max_tokens 截断，仍展示已生成内容并追加“可回复继续”提示。
+    if (msg.content && msg.content.trim()) {
+      const suffix = stopReason === "length" ? "\n\n" + s.truncated : "";
+      sendProgress("reply", msg.content.trim() + suffix, currentTabId);
       return;
     }
 
-    // 异常情况
+    // 真的没有任何内容（既无工具调用也无文字），才回退到轮数提示
     sendProgress("reply", s.done_turns(turn), currentTabId);
     return;
   }
