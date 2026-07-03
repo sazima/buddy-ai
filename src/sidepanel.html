@@ -42,6 +42,10 @@
       <input type="number" id="maxTurnsInput" class="settings-input" placeholder="25" min="1" max="100" style="width:80px;" />
       <div class="settings-hint" data-i18n="settings.maxturns.hint">AI 最多执行多少步后强制停止（默认 25）</div>
 
+      <label class="settings-label" style="margin-top:10px;" data-i18n="settings.maxbody.label">页面读取上限</label>
+      <input type="number" id="maxBodyLenInput" class="settings-input" placeholder="0" min="0" style="width:120px;" />
+      <div class="settings-hint" data-i18n="settings.maxbody.hint">单页正文最多读取多少字符，留空或 0 = 不截断（读取完整内容）</div>
+
       <label class="settings-label" style="margin-top:10px;" data-i18n="settings.language.label">语言</label>
       <select id="languageSelect" class="settings-input" style="width:auto;">
         <option value="en">English</option>

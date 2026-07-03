@@ -20,6 +20,7 @@ const saveApiKeyBtn = document.getElementById("saveApiKey");
 const baseUrlInput = document.getElementById("baseUrlInput");
 const modelInput = document.getElementById("modelInput");
 const maxTurnsInput = document.getElementById("maxTurnsInput");
+const maxBodyLenInput = document.getElementById("maxBodyLenInput");
 const inputHint = document.getElementById("inputHint");
 const languageSelect = document.getElementById("languageSelect");
 const favoritesBtn = document.getElementById("favoritesBtn");
@@ -41,7 +42,7 @@ async function init() {
   // 先初始化语言（applyTranslations 需在 DOM 填充 storage 值之前运行）
   await initLang();
 
-  const stored = await chrome.storage.local.get(["deepseekApiKey", "baseUrl", "model", "maxTurns"]);
+  const stored = await chrome.storage.local.get(["deepseekApiKey", "baseUrl", "model", "maxTurns", "maxBodyLength"]);
 
   if (stored.deepseekApiKey) {
     apiKeyInput.value = stored.deepseekApiKey;
@@ -51,6 +52,8 @@ async function init() {
   if (stored.baseUrl) baseUrlInput.value = stored.baseUrl;
   if (stored.model) modelInput.value = stored.model;
   if (stored.maxTurns) maxTurnsInput.value = stored.maxTurns;
+  // 0 / 未设置 = 不截断，输入框留空表示不截断
+  if (stored.maxBodyLength) maxBodyLenInput.value = stored.maxBodyLength;
 
   // 同步语言选择器显示当前语言
   languageSelect.value = currentLang;
@@ -113,6 +116,8 @@ saveApiKeyBtn.addEventListener("click", async () => {
   const baseUrl = baseUrlInput.value.trim();
   const model = modelInput.value.trim();
   const maxTurns = parseInt(maxTurnsInput.value) || 60;
+  // 留空或 ≤0 = 不截断（存 0）
+  const maxBodyLength = Math.max(0, parseInt(maxBodyLenInput.value) || 0);
   const language = languageSelect.value;
 
   await chrome.storage.local.set({
@@ -120,6 +125,7 @@ saveApiKeyBtn.addEventListener("click", async () => {
     baseUrl: baseUrl || "",
     model: model || "",
     maxTurns,
+    maxBodyLength,
     language,
   });
 
@@ -189,7 +195,7 @@ async function sendMessage() {
   const text = messageInput.value.trim();
   if (!text) return;
 
-  const stored = await chrome.storage.local.get(["deepseekApiKey", "baseUrl", "model", "maxTurns"]);
+  const stored = await chrome.storage.local.get(["deepseekApiKey", "baseUrl", "model", "maxTurns", "maxBodyLength"]);
   if (!stored.deepseekApiKey) {
     settingsPanel.classList.add("open");
     apiKeyInput.focus();
@@ -239,6 +245,7 @@ async function sendMessage() {
     baseUrl: stored.baseUrl || "",
     model: stored.model || "",
     maxTurns: stored.maxTurns ?? 60,
+    maxBodyLength: stored.maxBodyLength || 0,
     language: currentLang,
     conversationHistory,
   });

@@ -358,7 +358,9 @@ function detectPopupsWithCounter(startId) {
   };
 }
 
-function readPage() {
+function readPage(opts = {}) {
+  // maxBodyLength：正文最大字符数。0 / 空 / 非正数 = 不截断（读取完整正文）。
+  const maxBodyLength = Number(opts.maxBodyLength) > 0 ? Number(opts.maxBodyLength) : 0;
   const t0 = performance.now();
   const perf = (label) => {
     console.log(`[AI-readPage] ${label}: ${(performance.now() - t0).toFixed(1)}ms`);
@@ -658,8 +660,10 @@ function readPage() {
   // 第二步：常规 cursor:pointer 扫描（处理 Vue/React JS 绑定事件的普通可点击元素）
   // 注意：getComputedStyle 开销极大，大型页面（GitLab diff 等）可能有数万个节点
   // 用 timedOut 检查 + 节点数上限双重保护，避免长时间阻塞主线程
+  // 含 a：主选择器只收 a[href]，Element-UI/Vue 表格里的无 href 锚点（工单号、标题等
+  // JS 事件绑定的伪链接）会漏掉，这里靠 cursor:pointer 补回，避免 AI 误点表头/整行
   const capturedSetFull = new Set([...rawList, ...suppElements.map((e) => e.el)]);
-  const suppNodeList = timedOut ? [] : document.querySelectorAll("span, div, li, td, p");
+  const suppNodeList = timedOut ? [] : document.querySelectorAll("a, span, div, li, td, p");
   for (const el of suppNodeList) {
     if (performance.now() - t0 > SCAN_TIMEOUT_MS) { timedOut = true; break; }
     if (capturedSetFull.has(el)) continue;
@@ -742,11 +746,13 @@ function readPage() {
     document.body;
   const textClone = mainEl.cloneNode(true);
   textClone.querySelectorAll("script, style, noscript, svg, nav, header, footer").forEach((el) => el.remove());
-  const bodyText = (textClone.textContent || "")
+  const fullText = (textClone.textContent || "")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 8000);
-  perf("bodyText done");
+    .trim();
+  // 默认不截断（maxBodyLength=0）；设置了上限且超出时才截断，并标记 body_text_truncated
+  const bodyTruncated = maxBodyLength > 0 && fullText.length > maxBodyLength;
+  const bodyText = bodyTruncated ? fullText.slice(0, maxBodyLength) : fullText;
+  perf(`bodyText done (len=${bodyText.length}${bodyTruncated ? `/${fullText.length} 截断` : ""})`);
 
   perf(`TOTAL elements=${elements.length} modal=${!!activeModal} timedOut=${timedOut}`);
   return {
@@ -756,6 +762,7 @@ function readPage() {
     interactive_elements: elements,
     total_elements: elements.length,
     active_modal: activeModal ? true : false,
+    ...(bodyTruncated ? { body_text_truncated: true, body_text_full_length: fullText.length } : {}),
     ...(timedOut ? { timed_out: true, warning: "页面元素过多，扫描已在 6s 后截断，当前屏幕内元素仍完整收录" } : {}),
   };
 }
@@ -1367,7 +1374,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   let result;
   switch (action) {
     case "read_page":
-      result = readPage();
+      result = readPage({ maxBodyLength: params?.maxBodyLength });
       break;
     case "get_click_point":
       result = getClickPoint(params.id, params.kind || "click", params.label || null);
