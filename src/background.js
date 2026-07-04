@@ -873,6 +873,31 @@ chrome.debugger.onDetach.addListener((source) => {
   if (source.tabId != null) attachedTabs.delete(source.tabId);
 });
 
+// 标签页是否仍存活（未被关闭）
+async function tabExists(tabId) {
+  if (tabId == null) return false;
+  try { await chrome.tabs.get(tabId); return true; }
+  catch { return false; }
+}
+
+// 当 currentTabId 指向的标签页已被关闭（如工单详情页提交/确认后自动关闭）时，
+// 依次回退：来源标签页 → 同窗口活动标签页 → 同窗口任意标签页。
+// 返回 { tabId, recovered }，recovered=true 表示发生了回退。
+async function recoverTabId(currentTabId, parentTabId, windowId) {
+  if (await tabExists(currentTabId)) return { tabId: currentTabId, recovered: false };
+  if (await tabExists(parentTabId)) return { tabId: parentTabId, recovered: true };
+  try {
+    const q = windowId != null ? { active: true, windowId } : { active: true, lastFocusedWindow: true };
+    const [tab] = await chrome.tabs.query(q);
+    if (tab) return { tabId: tab.id, recovered: true };
+  } catch { /* 忽略 */ }
+  try {
+    const [tab] = await chrome.tabs.query(windowId != null ? { windowId } : {});
+    if (tab) return { tabId: tab.id, recovered: true };
+  } catch { /* 忽略 */ }
+  return { tabId: currentTabId, recovered: false };
+}
+
 async function executeInPage(tabId, action, params = {}) {
   // 每次单独尝试的超时：read_page 允许更长（页面可能渲染中）
   const attemptTimeout = action === "read_page" ? 12000 : 6000;
@@ -933,10 +958,10 @@ function sendProgress(type, content, tabId) {
 /**
  * 执行工具调用
  */
-async function executeTool(toolName, params, tabId, s) {
+async function executeTool(toolName, params, tabId, s, maxBodyLength = 0) {
   switch (toolName) {
     case "read_page": {
-      const result = await executeInPage(tabId, "read_page", {});
+      const result = await executeInPage(tabId, "read_page", { maxBodyLength });
       console.log(`[read_page] elements=${result.interactive_elements?.length ?? "?"} total=${result.total_elements ?? "?"} modal=${!!result.active_modal} url=${result.url}`);
       return JSON.stringify(result, null, 2);
     }
@@ -1121,7 +1146,7 @@ function isLoginPage(pageResult) {
   }
 }
 
-async function runAgentLoop(userMessage, tabId, apiKey, baseUrl, model, maxTurnsConfig, language = "zh-CN", conversationHistory = []) {
+async function runAgentLoop(userMessage, tabId, apiKey, baseUrl, model, maxTurnsConfig, language = "zh-CN", conversationHistory = [], maxBodyLength = 0) {
   stopRequested = false;
   const s = bgT(language);
 
@@ -1147,6 +1172,11 @@ async function runAgentLoop(userMessage, tabId, apiKey, baseUrl, model, maxTurns
 
   // tabId 可能在 click_element 触发新标签页后更新，用 let 允许重新赋值
   let currentTabId = tabId;
+  // 打开新标签页（如工单详情页）前的来源标签页，供该标签页关闭后回退到列表页
+  let parentTabId = null;
+  // 最近一次已知窗口 id，供标签页全部失效时兜底查找
+  let lastWindowId = null;
+  try { const t0tab = await chrome.tabs.get(currentTabId); lastWindowId = t0tab.windowId; } catch { /* 忽略 */ }
 
   let turn = 0;
 
@@ -1154,6 +1184,10 @@ async function runAgentLoop(userMessage, tabId, apiKey, baseUrl, model, maxTurns
   // 这样正常在同一页面多次 read_page 不会误触发
   const navigatedUrls = [];   // 每次 navigate/new_tab 后追加
   const MAX_NAV_REPEATS = 3;  // 同一 URL 被导航 3 次才算循环
+  // 上次 navigate 之后发生的实际交互次数（点击/输入/提交等）。
+  // 批量处理场景（处理完一单→导航回列表→处理下一单）两次导航间必有交互，
+  // 属正常进展而非卡死循环，据此豁免 nav-loop 误判。
+  let actionsSinceLastNav = 0;
 
   // 页面内容不变检测（连续 read_page 返回相同内容，且期间没有任何交互）
   let lastReadPageHash = null;
@@ -1298,6 +1332,18 @@ async function runAgentLoop(userMessage, tabId, apiKey, baseUrl, model, maxTurns
         const stepLabel = formatStepLabel(name, params, s);
         sendProgress("step", stepLabel);
 
+        // 执行前守卫：若当前标签页已被关闭（如上一步 wait 期间详情页自动关闭），
+        // 先回退到来源/列表标签页，避免本次工具白白打在死标签页上浪费一轮
+        if (!(await tabExists(currentTabId))) {
+          const rec = await recoverTabId(currentTabId, parentTabId, lastWindowId);
+          if (rec.recovered && rec.tabId != null) {
+            currentTabId = rec.tabId;
+            parentTabId = null;
+            try { await chrome.tabs.update(currentTabId, { active: true }); } catch { /* 忽略 */ }
+            try { const t = await chrome.tabs.get(currentTabId); lastWindowId = t.windowId; } catch { /* 忽略 */ }
+          }
+        }
+
         // 执行工具（click_element 前先记录标签页快照，用于检测是否触发了新标签页）
         let result;
         let tabsBeforeClick = null;
@@ -1310,7 +1356,7 @@ async function runAgentLoop(userMessage, tabId, apiKey, baseUrl, model, maxTurns
         }
 
         try {
-          result = await executeTool(name, params, currentTabId, s);
+          result = await executeTool(name, params, currentTabId, s, maxBodyLength);
         } catch (e) {
           result = JSON.stringify({ success: false, error: e.message });
         }
@@ -1325,7 +1371,9 @@ async function runAgentLoop(userMessage, tabId, apiKey, baseUrl, model, maxTurns
               console.log(`[AI] click 触发新标签页: ${newTab.id} url=${newTab.url}`);
               await waitForPageLoad(newTab.id);
               await sleep(800);
+              parentTabId = currentTabId; // 记录来源标签页，新标签页关闭后回退到此
               currentTabId = newTab.id;
+              lastWindowId = newTab.windowId ?? lastWindowId;
               // 把新标签页切换到前台，让用户看到
               await chrome.tabs.update(currentTabId, { active: true });
               // 在工具结果里注入提示，让 LLM 知道已切换标签页
@@ -1340,9 +1388,38 @@ async function runAgentLoop(userMessage, tabId, apiKey, baseUrl, model, maxTurns
           } catch { /* 忽略 */ }
         }
 
+        // ── 当前标签页关闭检测 ──
+        // 工单详情页提交/确认后常自动关闭当前标签页，此时 currentTabId 已失效，
+        // 后续所有 executeTool 都会打在死标签页上失败，导致 agent 乱导航找不到页面。
+        // 检测到失效则回退到来源标签页（工单列表页），并提示 LLM 继续处理下一个。
+        if (!(await tabExists(currentTabId))) {
+          const rec = await recoverTabId(currentTabId, parentTabId, lastWindowId);
+          if (rec.recovered && rec.tabId != null) {
+            const closedId = currentTabId;
+            currentTabId = rec.tabId;
+            parentTabId = null; // 已回退到来源，清空
+            try { await chrome.tabs.update(currentTabId, { active: true }); } catch { /* 忽略 */ }
+            try { const t = await chrome.tabs.get(currentTabId); lastWindowId = t.windowId; } catch { /* 忽略 */ }
+            sendProgress("step", `↩ 操作页已关闭，已切回列表页`);
+            const hint = `刚才操作的页面（id=${closedId}）已关闭（通常表示提交/确认成功），已自动切回来源标签页（id=${currentTabId}，一般是工单列表页）。请立即调用 read_page 确认当前列表状态：若还有需要处理的工单请继续点击下一个工单号处理，否则汇报已完成。不要重复导航或新开标签页。`;
+            try {
+              const r = JSON.parse(result);
+              r._tab_closed = true;
+              r._hint = hint;
+              result = JSON.stringify(r);
+            } catch {
+              result = JSON.stringify({ success: true, _tab_closed: true, _hint: hint });
+            }
+          }
+        }
+
         // 任何交互操作都标记"已有操作"，防止卡死检测误判
         if (name !== "read_page" && name !== "get_current_url" && name !== "wait") {
           actionSinceLastRead = true;
+        }
+        // 统计"上次导航后的实际交互"（点击/输入/提交），用于 nav-loop 豁免判断
+        if (name === "click_element" || name === "type_text" || name === "press_key" || name === "fill_form") {
+          actionsSinceLastNav++;
         }
 
         // ── type_text 后强制提示观察 ──
@@ -1359,13 +1436,24 @@ async function runAgentLoop(userMessage, tabId, apiKey, baseUrl, model, maxTurns
         if (name === "navigate") {
           try {
             const destUrl = params.url || "";
-            navigatedUrls.push(destUrl);
-            if (navigatedUrls.length > 12) navigatedUrls.shift();
-            const navCount = navigatedUrls.filter((u) => u === destUrl).length;
-            if (navCount >= MAX_NAV_REPEATS) {
-              sendProgress("warn", s.nav_loop_warn(destUrl, navCount));
-              sendProgress("reply", s.nav_loop(destUrl), currentTabId);
-              return;
+            // 上次导航后若发生过实际交互（处理了工单），本次导航是"处理完回列表拿下一个"
+            // 的合法重复，清除该 URL 历史计数、不计入循环；只有"无进展地反复导航"才算卡死。
+            const madeProgress = actionsSinceLastNav > 0;
+            actionsSinceLastNav = 0;
+            if (madeProgress) {
+              for (let i = navigatedUrls.length - 1; i >= 0; i--) {
+                if (navigatedUrls[i] === destUrl) navigatedUrls.splice(i, 1);
+              }
+              navigatedUrls.push(destUrl);
+            } else {
+              navigatedUrls.push(destUrl);
+              if (navigatedUrls.length > 12) navigatedUrls.shift();
+              const navCount = navigatedUrls.filter((u) => u === destUrl).length;
+              if (navCount >= MAX_NAV_REPEATS) {
+                sendProgress("warn", s.nav_loop_warn(destUrl, navCount));
+                sendProgress("reply", s.nav_loop(destUrl), currentTabId);
+                return;
+              }
             }
           } catch {
             // 忽略
@@ -1498,8 +1586,8 @@ function formatStepLabel(toolName, params, s) {
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "run_agent") {
-    const { userMessage, tabId, apiKey, baseUrl, model, maxTurns, language, conversationHistory } = message;
-    runAgentLoop(userMessage, tabId, apiKey, baseUrl, model, maxTurns, language, conversationHistory || []).catch((e) => {
+    const { userMessage, tabId, apiKey, baseUrl, model, maxTurns, language, conversationHistory, maxBodyLength } = message;
+    runAgentLoop(userMessage, tabId, apiKey, baseUrl, model, maxTurns, language, conversationHistory || [], maxBodyLength || 0).catch((e) => {
       sendProgress("error", bgT(language).agent_error(e.message), tabId);
     });
     sendResponse({ started: true });
