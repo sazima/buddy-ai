@@ -685,6 +685,50 @@ function readPage(opts = {}) {
   }
   perf(`supp scan done (float=${floatContainers.length} found=${suppElements.length})`);
 
+  // ── 第三步：可见短文字叶子兜底补扫（"框文字"，不依赖标签/role/cursor）──
+  // 蓝鲸等自研框架的导航/菜单项常无任何语义标记（非 a/button、无 role/href/onclick，
+  // 外层 wrapper 还是 tabindex="-1"），cursor 也可能取不到，前两步会整条漏掉。
+  // 这里改用最通用的信号「有可见文字」：遍历文字节点、取其直接父元素（天然是文字叶子），
+  // 把短文字项框出来。点击由 CDP 打坐标完成，不要求命中"正确元素"——真实事件会冒泡到
+  // 该位置上的处理器。长度上限排除正文段落；视口过滤把量控制在一屏内；与已识别元素去重。
+  const TEXT_LEAF_MAX_LEN = 40;  // 超过视为正文，不框
+  const TEXT_LEAF_CAP = 400;     // 单次上限，防超大页面撑爆
+  const TEXT_LEAF_SKIP_TAGS = new Set([
+    "SCRIPT", "STYLE", "NOSCRIPT", "SVG", "PATH", "G", "HTML", "BODY", "HEAD", "OPTION",
+  ]);
+  let textLeafCount = 0;
+  try {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => (n.textContent && n.textContent.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+    });
+    let tn;
+    while ((tn = walker.nextNode())) {
+      if (performance.now() - t0 > SCAN_TIMEOUT_MS) { timedOut = true; break; }
+      if (textLeafCount >= TEXT_LEAF_CAP) break;
+      const el = tn.parentElement;
+      if (!el || capturedSetFull.has(el)) continue;
+      if (TEXT_LEAF_SKIP_TAGS.has(el.tagName)) continue;
+      const firstLine = tn.textContent.trim().split("\n")[0].trim();
+      if (!firstLine || firstLine.length > TEXT_LEAF_MAX_LEN) continue;
+      // 必须是文字叶子：若有带文字的子元素，应框更小的子元素而非此容器
+      let hasTextChild = false;
+      for (const c of el.children) { if ((c.innerText || "").trim()) { hasTextChild = true; break; } }
+      if (hasTextChild) continue;
+      if (!isVisible(el)) continue;
+      if (!isInViewport(el)) continue;
+      // 祖先已被识别为可交互 → 跳过，避免按钮/链接内文字重复成项（限深 8 层）
+      let anc = el.parentElement, dup = false, depth = 0;
+      while (anc && depth < 8) { if (capturedSetFull.has(anc)) { dup = true; break; } anc = anc.parentElement; depth++; }
+      if (dup) continue;
+      capturedSetFull.add(el);
+      suppElements.push({ el, info: {
+        tag: el.tagName.toLowerCase(), type: "", text: firstLine.slice(0, 60), href: "",
+      }});
+      textLeafCount++;
+    }
+  } catch { /* 忽略 DOM 遍历异常 */ }
+  perf(`text-leaf scan done (added=${textLeafCount} total supp=${suppElements.length})`);
+
   // ── Shadow DOM 穿透扫描：Web Component（如 bili-comments）内部的可交互元素 ──
   // document.querySelectorAll 无法穿透 shadow root，需手动遍历所有 open shadowRoot
   const shadowElements = [];
